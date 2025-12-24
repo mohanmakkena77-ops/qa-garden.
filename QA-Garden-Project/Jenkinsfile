@@ -1,0 +1,81 @@
+// 1. PIPELINE BLOCK: The wrapper for the entire job
+pipeline {
+    // 2. AGENT: Runs on any available executor
+    agent any
+
+    // 3. TOOLS: Loads the Node.js version you configured in 'Manage Jenkins > Tools'
+    tools {
+        nodejs 'NodeJS' 
+    }
+
+    // 4. ENVIRONMENT: Sets variables for this build
+    environment {
+        // '0' tells Playwright to look for browsers in the local folder, not global
+        PLAYWRIGHT_BROWSERS_PATH = '0' 
+    }
+
+    // 5. STAGES: The sequence of steps to run
+    stages {
+        
+        stage('🌱 1. Checkout') {
+            steps {
+                // Gets code from the GitHub Repo defined in the job
+                checkout scm
+            }
+        }
+
+        stage('⚙️ 2. Install') {
+            steps {
+                // 'script' block allows complex logic
+                script {
+                    echo "Installing Dependencies..."
+                    // 'bat' is the specific syntax for Windows Batch commands
+                    bat 'npm ci' 
+                    bat 'npx playwright install --with-deps'
+                }
+            }
+        }
+
+        stage('🤖 3. Execution') {
+            steps {
+                script {
+                    echo "Running Parvathi's Tests..."
+                    
+                    // TRY-CATCH BLOCK:
+                    // This is crucial for your demo. It prevents the build from stopping 
+                    // immediately if tests fail, allowing the 'post' block to run.
+                    try {
+                        bat 'npx playwright test --reporter=json > results.json'
+                    } catch (Exception e) {
+                        echo "⚠️ Test Failures Detected! Moving to Triage..."
+                        // We mark the build as FAILURE but let it continue to 'post'
+                        currentBuild.result = 'FAILURE'
+                    }
+                }
+            }
+        }
+    }
+
+    // 6. POST: Actions to take after stages finish
+    post {
+        // Runs regardless of pass/fail (Good for Reports)
+        always {
+            archiveArtifacts artifacts: 'playwright-report/**, results.json', allowEmptyArchive: true
+        }
+
+        // Runs ONLY if currentBuild.result == 'FAILURE' (Your Demo Moment)
+        failure {
+            script {
+                echo "❌ [Triage Protocol Initiated]"
+                echo "📨 Handing off logs to Nachi's Engine..."
+                
+                // Triggers the Python script to create the Jira Ticket
+                bat 'python triage_engine.py'
+            }
+        }
+
+        success {
+            echo "✅ QA Garden Green: Cycle Complete."
+        }
+    }
+}
